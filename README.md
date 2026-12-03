@@ -272,8 +272,8 @@ Everyday tasks — all of them run in `deploy_path`:
 
 | Task              | Description |
 |-------------------|-------------|
-| `deploy`          | In-place git deploy: pull, composer, optimize, assets, (clear + migrate), optimize. |
-| `deploy:quick`    | Code-only deploy: `git pull` + `optimize:clear` + `optimize`. For blade/config changes. `optimize:clear` follows `deploy_clear_app_cache`. |
+| `deploy`          | In-place git deploy: the incoming dependencies (only when `composer.json` or `composer.lock` change), pull, composer, optimize, assets, (clear + migrate), optimize. |
+| `deploy:quick`    | Code-only deploy: `git pull` + `optimize:clear` + `optimize`. For blade/config changes. `optimize:clear` follows `deploy_clear_app_cache`. Installs nothing: a release that changes `composer.json` or `composer.lock` goes out with `deploy`. |
 | `app:info`        | What is deployed: branch, commit, working-copy state, PHP, Laravel, `APP_ENV`/`APP_DEBUG`/`APP_URL`, pending migrations. |
 | `git:pull`        | `git pull` with `git_ssh_key`, nothing else. |
 | `git:fetch`       | `git fetch --prune`, then `git status`. |
@@ -417,7 +417,7 @@ set('deploy_queue_restart', true); // artisan queue:restart after optimize
 // For bespoke steps, override deploy and compose the helpers:
 desc('Publish code on the remote');
 task('deploy', function () {
-    deploy_standard();               // update-code, vendors, optimize, assets, clear, migrate, optimize (+ toggles)
+    deploy_standard();               // incoming vendors, update-code, vendors, optimize, assets, clear, migrate, optimize (+ toggles)
     cd('{{deploy_path}}');
     run('{{bin/php}} artisan storage:link');
 });
@@ -429,7 +429,7 @@ after('pull:db-full', 'db:localize');
 ```
 
 Step helpers (all in the `Deployer` namespace):
-`deploy_update_code()`, `deploy_vendors()`, `deploy_assets()`, `deploy_clear()`,
+`deploy_incoming_vendors()`, `deploy_update_code()`, `deploy_vendors()`, `deploy_assets()`, `deploy_clear()`,
 `deploy_migrate()`, `deploy_optimize()`, `deploy_post_optimize()`,
 `deploy_standard()`, `long_running()`, `local_path()`, `ensure_local_dir()`,
 `git_ssh_command()`, `git_env()`, `git_pull_command()`, `local_auth_json()`,

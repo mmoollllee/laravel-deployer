@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.5.9 — 2026-12-03
+
+- **Fix: the dependencies go live before the code that needs them.** `git pull`
+  puts the new code live in place, and `composer install` only ran after it: for
+  as long as the install took, every request, scheduler tick and worker booted the
+  new code against the previous `vendor/`, and an app provider using a package the
+  release added failed every one of them. A release that brought a package had to
+  ship in two deploys, the package first. `deploy_standard()` now starts with
+  `deploy_incoming_vendors()`: it fetches, and when the upstream changes
+  `composer.json` or `composer.lock`, it checks out just those two files (staged,
+  so the fast-forward takes them as they are) and installs them while the current
+  code is still live. Without scripts, which would boot the current code's artisan
+  against the new `vendor/` and publish into tracked files that `git pull` then
+  refuses to overwrite; the usual `composer install` after the pull runs them. The
+  compiled `config.php`, `packages.php` and `services.php` in `bootstrap/cache` go
+  with it, so the code still live rebuilds them from the new `vendor/` rather than
+  booting a provider whose package the release removed. A release that leaves both
+  files alone costs one `git fetch`, and so does one where either file was changed
+  on the server: `git pull` refuses that and keeps the change, as before.
+  Sites that compose the helpers in a `deploy` task of their own call
+  `deploy_incoming_vendors()` before `deploy_update_code()`. `deploy:quick` still
+  installs nothing; a release that changes the composer files goes out with
+  `deploy`.
+
 ## 0.5.8 — 2026-10-28
 
 - **Docs: the Plesk examples pin PHP 8.4.** The README, `examples/deploy.app.php`

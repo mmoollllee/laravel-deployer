@@ -83,6 +83,83 @@ it('rebuilds the caches right after composer install, before the asset build', f
     ]);
 });
 
+it('installs the dependencies of the incoming release before its code goes live', function () {
+    // The release adds a package: a new composer.lock, and code that needs it.
+    $git = fn (string $arguments) => (new Process(['sh', '-c', 'git '.$arguments], $this->sandbox))->mustRun();
+    File::put($this->sandbox.'/origin/composer.lock', "with-the-new-package\n");
+    File::put($this->sandbox.'/origin/needs-the-new-package.php', "<?php\n");
+    $git('-C origin add -A');
+    $git('-C origin -c user.name=test -c user.email=test@example.test commit -q -m release');
+
+    // What the running code compiled from the previous release's vendor/.
+    $compiled = array_map(
+        fn (string $file) => $this->sandbox.'/app/bootstrap/cache/'.$file,
+        ['config.php', 'packages.php', 'services.php'],
+    );
+    File::ensureDirectoryExists($this->sandbox.'/app/bootstrap/cache');
+    foreach ($compiled as $file) {
+        File::put($file, "<?php return [];\n");
+    }
+
+    // Composer writes down which lock it installs and which code is live meanwhile.
+    File::put($this->sandbox.'/bin/composer', sprintf(<<<'SH'
+        #!/bin/sh
+        if [ "$1" = "--version" ]; then echo 'Composer version 2.8.0'; exit 0; fi
+        code=current; [ -f needs-the-new-package.php ] && code=incoming
+        echo "composer $* | lock: $(cat composer.lock) | code: $code" >> %s
+        SH, escapeshellarg($this->log)));
+
+    (new Process(
+        [dirname(__DIR__).'/vendor/bin/dep', 'standard', '--file='.$this->sandbox.'/deploy.php', '--no-interaction'],
+        $this->sandbox,
+        ['PATH' => $this->sandbox.'/path:'.getenv('PATH')],
+    ))->mustRun();
+
+    // The incoming lock is installed while the current code still runs — its
+    // scripts would boot that code's artisan against the new vendor/ and publish
+    // into tracked files. After `git pull` the usual install runs them.
+    expect(file($this->log, FILE_IGNORE_NEW_LINES))->toBe([
+        'composer install --no-dev --optimize-autoloader --no-interaction --no-scripts | lock: with-the-new-package | code: current',
+        'composer install --no-dev --optimize-autoloader --no-interaction | lock: with-the-new-package | code: incoming',
+        'php artisan optimize',
+        'npm ci',
+        'npm run build',
+        'php artisan optimize:clear',
+        'php artisan migrate --force',
+        'php artisan optimize',
+    ]);
+
+    // The running code rebuilds them from the new vendor/ instead of booting a
+    // provider whose package the release removed.
+    foreach ($compiled as $file) {
+        expect($file)->not->toBeFile();
+    }
+});
+
+it('leaves composer files changed on the server to git pull, which refuses as before', function () {
+    $git = fn (string $arguments) => (new Process(['sh', '-c', 'git '.$arguments], $this->sandbox))->mustRun();
+    $commit = function (string $lock) use ($git): void {
+        File::put($this->sandbox.'/origin/composer.lock', $lock."\n");
+        $git('-C origin add -A');
+        $git('-C origin -c user.name=test -c user.email=test@example.test commit -q -m '.$lock);
+    };
+    $commit('deployed');
+    $git('-C app pull -q');
+    $commit('incoming');
+    File::put($this->sandbox.'/app/composer.lock', "edited-on-the-server\n");
+
+    $deploy = new Process(
+        [dirname(__DIR__).'/vendor/bin/dep', 'standard', '--file='.$this->sandbox.'/deploy.php', '--no-interaction'],
+        $this->sandbox,
+        ['PATH' => $this->sandbox.'/path:'.getenv('PATH')],
+    );
+    $deploy->run();
+
+    expect($deploy->getExitCode())->not->toBe(0)
+        ->and(File::get($this->sandbox.'/app/composer.lock'))->toBe("edited-on-the-server\n")
+        ->and($this->log)->not->toBeFile();
+});
+
 it('keeps the application cache when told to, and clears only the framework caches', function () {
     File::append($this->sandbox.'/deploy.php', "\nset('deploy_clear_app_cache', false);\n");
 

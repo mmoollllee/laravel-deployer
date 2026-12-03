@@ -53,8 +53,10 @@ set('deploy_queue_restart', true); // artisan queue:restart after optimize
 
 /*
 | For anything bespoke, override `deploy` and compose the deploy_*() helpers.
-| deploy_standard() runs them in the default order (update-code, vendors,
-| optimize, assets, clear, migrate, optimize) plus the toggles above.
+| deploy_standard() runs them in the default order (incoming vendors,
+| update-code, vendors, optimize, assets, clear, migrate, optimize) plus the
+| toggles above. A bespoke sequence calls deploy_incoming_vendors() before
+| deploy_update_code(), or new code meets the previous vendor/.
 */
 
 desc('Publish code on the remote');

@@ -375,6 +375,58 @@ function deploy_vendors(): void
 }
 
 /**
+ * Remote: install the dependencies of the code `git pull` is about to bring,
+ * while the current code is still live.
+ *
+ * `git pull` puts the new code live in place. While `composer install` only ran
+ * after it, every request, scheduler tick and worker booted the new code against
+ * the previous vendor/ for as long as the install took: an app provider using a
+ * package the release added threw on every boot. So the incoming composer.json
+ * and composer.lock are checked out on their own first — staged, which the
+ * fast-forward then takes as they are — and installed before the code moves.
+ *
+ * Without scripts: they would boot the current code's artisan against the new
+ * vendor/ and publish into tracked files, which `git pull` refuses to overwrite.
+ * deploy_vendors() runs them after the pull. What Laravel's own post-autoload-dump
+ * would clear goes right away instead, so the code still live rebuilds its package
+ * manifests from the new vendor/ rather than booting a provider whose package the
+ * release removed.
+ *
+ * A release that leaves both files alone costs one `git fetch`. So does one the
+ * server cannot take as it is — no upstream, or either file changed on the
+ * server: the checkout would overwrite that change, while `git pull` refuses and
+ * keeps it, as it always did.
+ */
+function deploy_incoming_vendors(): void
+{
+    cd('{{deploy_path}}');
+    run('git fetch', env: git_env());
+
+    $incoming = array_intersect(
+        ['composer.json', 'composer.lock'],
+        explode("\n", run(
+            'git diff --quiet HEAD -- composer.json composer.lock'
+            .' && git diff --name-only --diff-filter=d HEAD @{upstream} -- composer.json composer.lock 2>/dev/null'
+            .' || true',
+        )),
+    );
+
+    if ($incoming === []) {
+        return;
+    }
+
+    assert_composer_runnable();
+    run('git checkout @{upstream} -- '.implode(' ', $incoming));
+
+    // One command: the old manifests must not outlive the vendor/ they describe.
+    run(
+        '{{bin/composer}} install --no-dev --optimize-autoloader --no-interaction --no-scripts'
+        .' && rm -f bootstrap/cache/config.php bootstrap/cache/packages.php bootstrap/cache/services.php',
+        ...long_running(),
+    );
+}
+
+/**
  * Fail loudly when {{bin/composer}} does not actually execute Composer.
  *
  * @throws \RuntimeException when the command produces no Composer version banner
@@ -463,11 +515,13 @@ function deploy_post_optimize(): void
  * ran against the old config and route cache for the whole asset build: a
  * config file the release added read as null, a new route name threw. On
  * nest.kuckuck.cam that made every artisan boot throw for a minute, and the
- * scheduler lost that minute's jobs. The window left is `composer install`
- * itself, which only a release directory could close.
+ * scheduler lost that minute's jobs. The dependencies come before the code
+ * (deploy_incoming_vendors()), so the new code never boots against the previous
+ * vendor/ either.
  */
 function deploy_standard(): void
 {
+    deploy_incoming_vendors();
     deploy_update_code();
     deploy_vendors();
     deploy_optimize();
