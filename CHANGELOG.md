@@ -23,6 +23,11 @@
   `deploy_incoming_vendors()` before `deploy_update_code()`. `deploy:quick` still
   installs nothing; a release that changes the composer files goes out with
   `deploy`.
+- **Fix: `push:files` creates the folder on the server first.** rsync creates at
+  most the last segment of the destination, so pushing a nested folder such as
+  `storage/app/public/` failed where the server lacked its parents — with rsync
+  3.4 in the test suite as well. `pull:files` already does the same on the local
+  side.
 
 ## 0.5.8 — 2026-10-28
 

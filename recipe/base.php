@@ -170,6 +170,9 @@ task('push:files', function () {
     foreach (get('files') as $folder) {
         writeln("<info>Uploading {$folder}:</info>");
         $path = rtrim($folder, '/').'/';
+        // The same as pull:files, the other way round: rsync creates at most the
+        // last segment of the destination, so the server needs the tree below it.
+        run('mkdir -p '.escapeshellarg(parse("{{deploy_path}}/{$path}")));
         upload(local_path($path), "{{deploy_path}}/{$path}");
     }
 
