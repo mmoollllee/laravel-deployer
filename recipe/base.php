@@ -91,6 +91,14 @@ set('deploy_cache_clear', false);   // run `artisan cache:clear` after optimize
 set('deploy_clear_app_cache', true); // `optimize:clear` empties the app cache too; false → `--except=cache`
 set('deploy_queue_restart', false); // run `artisan queue:restart` after optimize
 
+// Sites `dep webserver:check` looks at. Empty → the APP_URL of the remote .env.
+// List every domain the host serves, e.g. ['https://example.com', 'https://jobs.example.com'].
+set('webserver_check_urls', []);
+
+// A route the app answers with 200, proving URL rewriting reaches index.php.
+// Laravel's own health route; '' skips the check for an app without one.
+set('webserver_check_health', '/up');
+
 // Storage folders synced by pull:files / push:files.
 set('files', []);
 set('files_pull_delete', true); // mirror on pull (rsync --delete)

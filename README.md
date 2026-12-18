@@ -43,6 +43,7 @@ Registered automatically by the package's service provider.
 | `app:localize-tenant-domains` | Appends `.test` to every tenant domain (or maps it with `--map`), so a production dump is reachable under Herd. Idempotent, and it refuses to run outside `local`/`testing` — it rewrites every domain there is, which on a server is the whole site. Multi-tenant apps only; it fails cleanly without a `tenants` table or a domain column in it. |
 | `app:send-test-mail [recipient]` | Sends one mail through the configured mailer and prints the transport's own error on failure (an SMTP 535 is the point of it). Defaults to `MAIL_FROM_ADDRESS`. Meant for the server: `dep shell`, then `art app:send-test-mail`. |
 | `app:install-git-hooks [--force]` | Installs `.githooks/pre-commit` and points `core.hooksPath` at it. The hook refuses to commit database dumps — see below. Idempotent; a hand-edited hook is left alone unless `--force`. |
+| `app:check-webserver [urls…]` | Checks what the web server in front of a site actually serves — document root, HTTPS, certificate, front controller — from outside, over HTTP. Defaults to `APP_URL`; run it through `dep webserver:check`. See [Checking the web server](#checking-the-web-server). |
 
 ### Keeping production dumps out of git
 
@@ -179,6 +180,8 @@ whichever command registers last wins, and the stale one is the dangerous half.
 | `deploy_cache_clear` | `false` | Run `artisan cache:clear` after optimize. |
 | `deploy_clear_app_cache` | `true` | `optimize:clear` (before migrating, and in `deploy:quick`) empties the application cache too. `false` keeps it (`--except=cache`): scheduler mutexes, locks and other state survive the deploy. A release that changes what a cache holds then needs one deploy with it on (`-o deploy_clear_app_cache=true`). |
 | `deploy_queue_restart` | `false` | Run `artisan queue:restart` after optimize. |
+| `webserver_check_urls` | `[]` | Sites `dep webserver:check` looks at. Empty → the `APP_URL` of the remote `.env`. List every domain the host serves. |
+| `webserver_check_health` | `/up` | A route the app answers with 200, proving URL rewriting reaches `index.php`. `''` skips the check. |
 | `files`             | `[]`    | Storage folders for `pull:files` / `push:files`. |
 | `files_pull_delete` | `true`  | Mirror on pull (`rsync --delete`). |
 | `db_pull_include`   | `[]`    | Tables for `pull:db-refresh`. `dep pull:db <tables>` names others ad hoc. |
@@ -275,6 +278,7 @@ Everyday tasks — all of them run in `deploy_path`:
 | `deploy`          | In-place git deploy: the incoming dependencies (only when `composer.json` or `composer.lock` change), pull, composer, optimize, assets, (clear + migrate), optimize. |
 | `deploy:quick`    | Code-only deploy: `git pull` + `optimize:clear` + `optimize`. For blade/config changes. `optimize:clear` follows `deploy_clear_app_cache`. Installs nothing: a release that changes `composer.json` or `composer.lock` goes out with `deploy`. |
 | `app:info`        | What is deployed: branch, commit, working-copy state, PHP, Laravel, `APP_ENV`/`APP_DEBUG`/`APP_URL`, pending migrations. |
+| `webserver:check` | Checks the production web server from outside — see [Checking the web server](#checking-the-web-server). |
 | `git:pull`        | `git pull` with `git_ssh_key`, nothing else. |
 | `git:fetch`       | `git fetch --prune`, then `git status`. |
 | `git:status`      | `git status --short --branch`. |
@@ -387,6 +391,75 @@ ensure_local_dir('themes/site/');
 download('{{deploy_path}}/themes/site/', local_path('themes/site/'));
 ```
 
+## Checking the web server
+
+```bash
+dep webserver:check
+php artisan app:check-webserver https://example.com   # the same, without Deployer
+```
+
+Looks at the web server in front of the site the way a visitor meets it, and fails
+where the site is broken or exposed. It runs on your machine against the public
+address; `dep webserver:check` takes the URL from `webserver_check_urls` or, without
+it, from the remote `.env`'s `APP_URL`, and hands the PHP version the deploy pins
+(`remote_php`) on as `--php`.
+
+| Check | Fails when |
+|-------|------------|
+| TLS certificate | the handshake does not verify (expired, wrong name, untrusted), or fewer than 7 days are left. Under 21 days is a warning: a Let's Encrypt renewal starts at 30. |
+| Site answers | the host does not respond. |
+| HTTP redirects to HTTPS | `http://` serves the site. No redirect, or no answer on port 80, is a warning. |
+| Project files not served | `.env`, `.git`, `composer.json`/`.lock`, `artisan`, `vendor/composer/installed.json`, `storage/logs/laravel.log` or a SQLite file can be read — the document root is the project folder instead of `public/`. |
+| No folder listings | `/build/` or `/storage/` list their content. |
+| Front controller | `webserver_check_health` (`/up`) does not answer 200: URL rewriting to `index.php` is broken, or the app has no such route. |
+| PHP version | the site announces another `major.minor` than the deploy pins. Skipped when `X-Powered-By` is hidden. |
+| Page assets load | a stylesheet or script of the home page (its own host, the first six) does not answer 2xx, or comes with the wrong MIME type. |
+
+Warnings, which do not fail the run (unless `--strict`):
+
+- no HSTS header, or one under 180 days;
+- `Server` or `X-Powered-By` disclosing a version;
+- the home page uncompressed, or a stylesheet or script uncompressed (files under 1 KB
+  are left out);
+- a stylesheet or script with a hash in its file name (under `/build/` or `/assets/`,
+  Vite's default) cached for less than a week — a hashed file never changes, so a year
+  is the right value. The warning names the file and the header it came with;
+- no `X-Content-Type-Options: nosniff`, or neither `X-Frame-Options` nor a
+  `frame-ancestors` policy;
+- links in the page to its own host over `http://`: mixed content, and the sign that
+  the app builds its URLs from a request it believes was plain HTTP — `APP_URL`, or
+  the proxy's `X-Forwarded-Proto` is not trusted;
+- a cookie without `Secure` on an HTTPS site, or a session cookie without `HttpOnly` —
+  the same cause: Laravel marks a cookie Secure only when it believes the request was
+  HTTPS. The XSRF cookie and other cookies are exempt from `HttpOnly`;
+- the `www` twin of a bare domain (or the bare twin of a `www` host) serving the site
+  as well instead of redirecting to the host that is checked. A name that does not
+  exist is fine. Subdomains have no twin check.
+
+A redirect on the host itself (a language prefix, a trailing slash) is followed to the
+page. An address that redirects to another host — the bare domain to its `www` twin —
+is not judged: the check says where it leads, and that address is the one to check.
+
+A file only counts as served when its content is recognisable — an `APP_KEY=` line in
+`/.env`, `[core]` in `/.git/config`. A CMS that answers 200 to every path is not
+mistaken for a leak, and the content of a leaked file is never printed.
+
+Several domains on one host — list them all:
+
+```php
+set('webserver_check_urls', ['https://example.com', 'https://jobs.example.com']);
+```
+
+Options of the artisan command: `--php=8.4`, `--health=/up` (empty skips it),
+`--timeout=10`, `--strict`. Only the origin of a URL counts; a site in a sub-folder
+has no document root of its own to get wrong.
+
+**Why HTTP and not the vhost config.** On Plesk the generated Apache and Nginx files
+are symlinks into `/var/www/vhosts/system/<domain>/conf`, a folder owned by
+`root:psaserv` with mode 0750 — closed to the subscription's system user, the only
+account a deploy has. Probing asks the question that matters anyway, whichever of
+Apache or Nginx answers: what does the host actually serve?
+
 ## First-time setup
 
 On a fresh remote (repo already cloned — e.g. by Plesk git or by hand), bootstrap
@@ -477,7 +550,8 @@ lib/functions.php     step helpers + long_running() + git env helpers
 lib/ShellCommand.php  the `dep shell` console command
 lib/PullDbCommand.php the `dep pull:db <tables>` console command
 recipe/base.php       config defaults, deploy, pull/push:files, push:auth, setup
-recipe/tasks.php      git:*, composer:*, assets:build, logs*, app:info, deploy:quick
+recipe/tasks.php      git:*, composer:*, assets:build, logs*, app:info, deploy:quick, webserver:check
+src/Webserver/        the checks behind `app:check-webserver`
 recipe/database.php   pull:db, pull:db-refresh, pull:db-full
 recipe/app.php        entry: Deployer laravel + rsync + base + database
 recipe/signatur.php   entry: Deployer laravel + rsync + base (no DB, no migrate)

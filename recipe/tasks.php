@@ -254,3 +254,35 @@ task('app:info', function () {
 
     write_line('');
 });
+
+desc('Check the production web server from outside: document root, HTTPS, certificate, front controller');
+task('webserver:check', function () {
+    cd('{{deploy_path}}');
+
+    // The site's own addresses, not the host's: one Plesk subscription can serve
+    // several domains, and APP_URL names only the main one. env_value() returns
+    // the line as written, so a quoted APP_URL="…" loses its quotes here.
+    $urls = array_values(array_filter(get('webserver_check_urls') ?: [trim(env_value('APP_URL'), '"\'')]));
+
+    if ($urls === []) {
+        warning('No URL to check — set webserver_check_urls or APP_URL in the remote .env.');
+
+        return;
+    }
+
+    $command = 'php artisan app:check-webserver '
+        .implode(' ', array_map('escapeshellarg', $urls))
+        .' --health='.escapeshellarg((string) get('webserver_check_health'));
+
+    // The PHP the deploy pins — the check compares it with the one the site
+    // announces, which is how a hosting plan on another PHP version shows up.
+    $php = trim(run('{{bin/php}} -r "echo PHP_MAJOR_VERSION.\'.\'.PHP_MINOR_VERSION;"', nothrow: true));
+
+    if ($php !== '') {
+        $command .= ' --php='.escapeshellarg($php);
+    }
+
+    // Run locally, against the public address: a visitor's view, which the
+    // server's own loopback route would not give. A failed check fails the task.
+    runLocally($command, forceOutput: true);
+});

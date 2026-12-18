@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.5.10 — 2026-12-18
+
+- **New: `dep webserver:check` / `artisan app:check-webserver`.** Checks what the
+  web server in front of a site actually serves, from outside, over HTTP. Failures:
+  a certificate that does not verify or has under a week left; `http://` that serves
+  the site instead of redirecting; `.env`, `.git`, `vendor/composer/installed.json`,
+  `artisan` or the log being served (a document root on the project folder instead
+  of `public/`); folder listings; a front controller that does not answer
+  (`webserver_check_health`, default `/up`); a site on another PHP than the deploy
+  pins; a stylesheet or script of the home page that does not load or has the wrong
+  MIME type. Warnings: HSTS, disclosed versions, `nosniff` and frame protection,
+  compression of the page and of its assets, a fingerprinted asset cached for under
+  a week, `http://` links to the site's own host and cookies without `Secure` (the
+  app behind a proxy it does not trust), and a `www` twin that serves the site as
+  well. The vhost configuration is not read: on Plesk it is closed to the
+  subscription's system user. `webserver_check_urls` lists the domains to check;
+  without it the task takes `APP_URL` from the remote `.env`. The package now
+  requires `illuminate/http` — every Laravel app has it.
+
 ## 0.5.9 — 2026-12-03
 
 - **Fix: the dependencies go live before the code that needs them.** `git pull`

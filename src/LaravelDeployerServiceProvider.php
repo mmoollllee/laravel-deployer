@@ -3,6 +3,7 @@
 namespace Mmoollllee\LaravelDeployer;
 
 use Illuminate\Support\ServiceProvider;
+use Mmoollllee\LaravelDeployer\Commands\CheckWebserver;
 use Mmoollllee\LaravelDeployer\Commands\Deploy;
 use Mmoollllee\LaravelDeployer\Commands\InstallGitHooks;
 use Mmoollllee\LaravelDeployer\Commands\LocalizeTenantDomains;
@@ -30,6 +31,7 @@ class LaravelDeployerServiceProvider extends ServiceProvider
     {
         if ($this->app->runningInConsole()) {
             $this->commands([
+                CheckWebserver::class,
                 Deploy::class,
                 InstallGitHooks::class,
                 LocalizeTenantDomains::class,
