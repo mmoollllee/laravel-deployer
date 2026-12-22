@@ -21,3 +21,5 @@ require_once __DIR__ . '/base.php';
 set('deploy_migrate', false);
 set('files', ['storage']);
 set('files_pull_delete', false);
+
+require_once __DIR__ . '/local.php';

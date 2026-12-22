@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **New: a local recipe.** Both entry recipes load
+  `~/.config/laravel-deployer/local.php` last, if the machine running `dep` has
+  one. Tasks and hooks in it apply to every site deployed from that machine
+  without any site's repository mentioning them; the site's `deploy.php` still
+  has the final say. Without the file nothing changes.
+
 ## 0.5.10 — 2026-12-18
 
 - **New: `dep webserver:check` / `artisan app:check-webserver`.** Checks what the

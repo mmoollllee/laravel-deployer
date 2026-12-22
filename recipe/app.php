@@ -15,3 +15,4 @@ require 'recipe/laravel.php';   // Deployer core (resolved via its own include p
 require 'contrib/rsync.php';    // Deployer contrib (download/upload options)
 require_once __DIR__ . '/base.php';
 require_once __DIR__ . '/database.php';
+require_once __DIR__ . '/local.php';

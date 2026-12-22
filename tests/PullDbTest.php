@@ -64,7 +64,12 @@ beforeEach(function () {
     $this->depIn = fn (string $cwd, string ...$arguments) => tap(new Process(
         [dirname(__DIR__).'/vendor/bin/dep', ...$arguments, '--file='.$this->sandbox.'/local/deploy.php', '--no-interaction'],
         $cwd,
-        ['PATH' => $this->sandbox.'/path:'.getenv('PATH'), 'DO_NOT_SHOW_BANNER' => 'true'],
+        [
+            // A HOME of its own, so no local recipe of whoever runs the tests is loaded.
+            'HOME' => $this->sandbox.'/home',
+            'PATH' => $this->sandbox.'/path:'.getenv('PATH'),
+            'DO_NOT_SHOW_BANNER' => 'true',
+        ],
     ))->run();
 
     $this->dep = fn (string ...$arguments) => ($this->depIn)($this->sandbox.'/local', ...$arguments);

@@ -531,6 +531,33 @@ two layers that read it as markup, and both bite:
 `write_line()` is the same channel for lines you style yourself — the tags stay
 intact for the master, so any remote value in them must be escaped first.
 
+### Local recipes
+
+Tasks and hooks that belong to your machine rather than to a site go into
+`~/.config/laravel-deployer/local.php`. If the file exists, `recipe/app.php` and
+`recipe/signatur.php` load it last, for every site you run `dep` in:
+
+```php
+<?php
+
+namespace Deployer;
+
+task('local:notify', fn () => runLocally('say "Deploy finished"'));
+after('deploy', 'local:notify');
+```
+
+It runs before the rest of the site's `deploy.php`, so its `set()` calls override
+the package's defaults and the site overrides both. A hook on `deploy` also fires
+when the site defines a `deploy` task of its own. A local task that fails, fails the
+`dep` run like any other: catch what must not. A site that does not use this
+package can load the file itself:
+
+```php
+if (is_file($local = getenv('HOME').'/.config/laravel-deployer/local.php')) {
+    require_once $local;
+}
+```
+
 ## Deployer 8
 
 Deployer 8 replaced v7's options-array API for `run()`/`runLocally()` with named
@@ -553,7 +580,8 @@ recipe/base.php       config defaults, deploy, pull/push:files, push:auth, setup
 recipe/tasks.php      git:*, composer:*, assets:build, logs*, app:info, deploy:quick, webserver:check
 src/Webserver/        the checks behind `app:check-webserver`
 recipe/database.php   pull:db, pull:db-refresh, pull:db-full
-recipe/app.php        entry: Deployer laravel + rsync + base + database
-recipe/signatur.php   entry: Deployer laravel + rsync + base (no DB, no migrate)
+recipe/local.php      loads ~/.config/laravel-deployer/local.php, if there is one
+recipe/app.php        entry: Deployer laravel + rsync + base + database + local
+recipe/signatur.php   entry: Deployer laravel + rsync + base + local (no DB, no migrate)
 examples/             copy-paste deploy.php templates
 ```
