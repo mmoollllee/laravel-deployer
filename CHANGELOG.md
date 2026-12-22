@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.11 — 2026-12-22
 
 - **New: a local recipe.** Both entry recipes load
   `~/.config/laravel-deployer/local.php` last, if the machine running `dep` has
